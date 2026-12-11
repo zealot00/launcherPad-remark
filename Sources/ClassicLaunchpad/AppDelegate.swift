@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var preferencesScreenshotPath: String? = nil
     var setSettingsJSON: String? = nil
     var setLayoutJSON: String? = nil
+    var printCatalog = false
     var printSettings = false
     /// Drives the menu bar item with real mouse events and writes a report.
     var statusItemTest = false
@@ -53,6 +54,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let json = setLayoutJSON {
             writeLayout(json)
+            return
+        }
+        if printCatalog {
+            printCatalogFromDisk()
             return
         }
         if printSettings {
@@ -311,6 +316,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LayoutStore.shared.update { $0 = decoded }
         let stored = LayoutStore.shared.layout
         print("layout written: \(stored.folders.count) folders, \(stored.rootOrder.count) entries, page \(stored.rootPage)")
+        exit(0)
+    }
+
+    /// Prints the applications the launcher found.
+    ///
+    /// The list is compared with the one of the system launcher — the system
+    /// keeps its own in the database of the Dock.
+    private func printCatalogFromDisk() {
+        let items = AppCatalog.scanNow(spotlightEnabled: store.settings.spotlightIntegration)
+        print("== \(items.count) applications ==")
+        for item in items {
+            print("\(item.name)\t\(item.bundleID)\t\(item.url.path)")
+        }
         exit(0)
     }
 

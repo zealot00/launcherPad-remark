@@ -139,6 +139,9 @@ final class LauncherController: NSObject {
     // MARK: - Test hooks
 
     var appCount: Int { items.count }
+    /// The identifiers of the applications in the list — the self test
+    /// compares them with the applications on the disk.
+    var catalogBundleIDs: [String] { items.map { $0.bundleID } }
     /// Whether the global hot key could be registered (no extra permission
     /// is required for it).
     var hotKeyRegistered = false
@@ -321,6 +324,13 @@ final class LauncherController: NSObject {
     /// The page the user was on is remembered — the launcher comes back to
     /// the same spot instead of jumping to the first page.
     private func refreshGrid(keepingPosition: Bool = false) {
+        // A folder that is gone sends the launcher back to the root page —
+        // otherwise the grid would stand empty.
+        if let folderID = currentView.folderID, layoutStore.layout.folder(id: folderID) == nil {
+            currentView = .root
+            layoutStore.update { $0.lastFolderID = nil }
+        }
+
         let query = rootView.searchBar.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let previousPage = rootView.grid.page
         let previousSelection = rootView.grid.selectedIndex
@@ -332,6 +342,9 @@ final class LauncherController: NSObject {
             entries = filteredApps(query).map { GridEntry(app: $0) }
         }
 
+        if ProcessInfo.processInfo.environment["LP_DEBUG_CATALOG"] != nil {
+            print("[catalog] query='\(query)' items=\(items.count) entries=\(entries.count) keeping=\(keepingPosition)")
+        }
         rootView.grid.setEntries(entries)
 
         if query.isEmpty {

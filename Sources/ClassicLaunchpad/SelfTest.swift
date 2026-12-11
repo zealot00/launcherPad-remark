@@ -161,6 +161,23 @@ enum SelfTest {
               controller.hotKeyRegistered,
               "registered=\(controller.hotKeyRegistered)")
 
+        // The menu bar applications belong into the launcher — the system
+        // launcher shows them as well (V2rayU, ClashX, OneDrive …).
+        let listed = Set(controller.catalogBundleIDs)
+        let agents = SelfTest.applicationsOnDisk { $0.isMenuBarApplication }
+        let missingAgents = agents.filter { !listed.contains($0) }
+        check("the menu bar applications are in the list",
+              missingAgents.isEmpty,
+              "\(agents.count) menu bar applications on the disk, missing: \(missingAgents)")
+
+        // An application whose display name is empty must not be dropped
+        // because of it (UClient carries an empty CFBundleDisplayName).
+        let emptyNames = SelfTest.applicationsOnDisk { $0.hasEmptyDisplayName }
+        let missingEmpty = emptyNames.filter { !listed.contains($0) }
+        check("the applications with an empty display name are in the list",
+              missingEmpty.isEmpty,
+              "\(emptyNames.count) applications with an empty name, missing: \(missingEmpty)")
+
         after(0.3) { stepSettings() }
     }
 
@@ -309,32 +326,39 @@ enum SelfTest {
     private static func stepScroll() {
         guard let controller else { return }
         let grid = controller.grid
-        let pageBeforeScroll = grid.page
-        emit("   [selftest] scroll context: page=\(grid.page) pages=\(grid.pageCount) items=\(grid.itemCount) cols=\(grid.columns) rows=\(grid.rows)")
-        postScroll(deltaX: 0, deltaY: -140)
-        after(0.5) {
-            check("a vertical trackpad scroll turns the page",
-                  controller.grid.page == pageBeforeScroll + 1,
-                  "page \(pageBeforeScroll) -> \(controller.grid.page) (pages=\(controller.grid.pageCount), items=\(controller.grid.itemCount))")
-
-            let pageBeforeSwipe = controller.grid.page
-            postScroll(deltaX: -80, deltaY: 0)
+        // Every scroll starts on the first page: a gesture that stands on
+        // the last page has no page to turn to, and the test would measure
+        // the number of pages instead of the gesture.
+        controller.goToPage(0)
+        after(0.4) {
+            let pageBeforeScroll = grid.page
+            emit("   [selftest] scroll context: page=\(grid.page) pages=\(grid.pageCount) items=\(grid.itemCount) cols=\(grid.columns) rows=\(grid.rows)")
+            postScroll(deltaX: 0, deltaY: -140)
             after(0.5) {
-                check("a horizontal trackpad swipe turns the page",
-                      controller.grid.page == pageBeforeSwipe + 1,
-                      "page \(pageBeforeSwipe) -> \(controller.grid.page) (pages=\(controller.grid.pageCount), items=\(controller.grid.itemCount))")
+                check("a vertical trackpad scroll turns the page",
+                      grid.page == pageBeforeScroll + 1,
+                      "page \(pageBeforeScroll) -> \(grid.page) (pages=\(grid.pageCount), items=\(grid.itemCount))")
 
-                // The wheel notch needs a page to turn to — the grid must
-                // not stand on the last one.
                 controller.goToPage(0)
                 after(0.4) {
-                    let pageBeforeWheel = controller.grid.page
-                    postWheelNotch()
+                    let pageBeforeSwipe = grid.page
+                    postScroll(deltaX: -80, deltaY: 0)
                     after(0.5) {
-                        check("a mouse wheel notch turns the page",
-                              controller.grid.page == pageBeforeWheel + 1,
-                              "page \(pageBeforeWheel) -> \(controller.grid.page) (pages=\(controller.grid.pageCount), items=\(controller.grid.itemCount))")
-                        after(0.2) { stepClick() }
+                        check("a horizontal trackpad swipe turns the page",
+                              grid.page == pageBeforeSwipe + 1,
+                              "page \(pageBeforeSwipe) -> \(grid.page) (pages=\(grid.pageCount), items=\(grid.itemCount))")
+
+                        controller.goToPage(0)
+                        after(0.4) {
+                            let pageBeforeWheel = grid.page
+                            postWheelNotch()
+                            after(0.5) {
+                                check("a mouse wheel notch turns the page",
+                                      grid.page == pageBeforeWheel + 1,
+                                      "page \(pageBeforeWheel) -> \(grid.page) (pages=\(grid.pageCount), items=\(grid.itemCount))")
+                                after(0.2) { stepClick() }
+                            }
+                        }
                     }
                 }
             }
@@ -649,6 +673,58 @@ enum SelfTest {
                 exit(failures == 0 ? 0 : 1)
             }
         }
+    }
+
+    // MARK: - The applications on the disk
+
+    /// One application bundle on the disk.
+    private struct DiskApplication {
+        let bundleID: String
+        let info: [String: Any]
+
+        /// A menu bar application — the system launcher shows those as
+        /// well.
+        var isMenuBarApplication: Bool {
+            if let value = info["LSUIElement"] as? Bool { return value }
+            if let value = info["LSUIElement"] as? Int { return value != 0 }
+            return false
+        }
+
+        /// An application that carries an empty display name.
+        var hasEmptyDisplayName: Bool {
+            guard let value = info["CFBundleDisplayName"] as? String else { return false }
+            return value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    /// The applications that are on the disk and match the condition.
+    private static func applicationsOnDisk(_ matches: (DiskApplication) -> Bool) -> [String] {
+        let roots = ["/Applications", "/System/Applications", NSHomeDirectory() + "/Applications"]
+        var result: [String] = []
+        for root in roots {
+            guard let entries = try? FileManager.default.contentsOfDirectory(atPath: root) else { continue }
+            for entry in entries where entry.hasSuffix(".app") {
+                let file = URL(fileURLWithPath: root)
+                    .appendingPathComponent(entry)
+                    .appendingPathComponent("Contents/Info.plist")
+                guard let data = try? Data(contentsOf: file),
+                      let info = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any] else {
+                    continue
+                }
+                // The identifier can be empty — the path of the bundle is
+                // then the only thing that tells it apart, the same way
+                // the catalogue does it.
+                let raw = (info["CFBundleIdentifier"] as? String ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let bundleID = raw.isEmpty
+                    ? URL(fileURLWithPath: root).appendingPathComponent(entry).path
+                    : raw
+                let application = DiskApplication(bundleID: bundleID, info: info)
+                guard matches(application) else { continue }
+                result.append(application.bundleID)
+            }
+        }
+        return result
     }
 
     // MARK: - Event synthesis

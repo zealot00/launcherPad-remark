@@ -60,6 +60,9 @@ let setLayoutJSON: String? = {
 /// Prints the settings that were read from the user defaults and the grid
 /// they produce.
 let printSettings = arguments.contains("--print-settings")
+/// Prints the applications the launcher found: name, bundle identifier and
+/// path — one per line. Used to compare the list with the system one.
+let printCatalog = arguments.contains("--print-catalog")
 /// Prints the state of the launcher window after the start. It does not
 /// change the start behaviour — the launcher still opens right away.
 let probeWindow = arguments.contains("--probe-window")
@@ -107,7 +110,7 @@ application.setActivationPolicy(.accessory)
 // launcher right away. The command line modes drive the app themselves.
 let toolMode = runSelfTest || benchmarkRepeats != nil || catalogDiff || showPreferences
     || preferencesScreenshotPath != nil || printSettings || setSettingsJSON != nil || statusItemTest
-    || reopenTest || screenshotPath != nil || setLayoutJSON != nil
+    || reopenTest || screenshotPath != nil || setLayoutJSON != nil || printCatalog
 delegate.toolMode = toolMode
 delegate.launchImmediately = showImmediately || screenshotPath != nil || !toolMode
 delegate.screenshotPath = screenshotPath
@@ -120,6 +123,7 @@ delegate.catalogDiff = catalogDiff
 delegate.preferencesScreenshotPath = preferencesScreenshotPath
 delegate.setSettingsJSON = setSettingsJSON
 delegate.setLayoutJSON = setLayoutJSON
+delegate.printCatalog = printCatalog
 delegate.printSettings = printSettings
 delegate.statusItemTest = statusItemTest
 delegate.statusItemTestPath = statusItemTestPath

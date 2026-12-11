@@ -209,7 +209,7 @@ enum AppCatalog {
                 guard entry.pathExtension == "app" else {
                     // Classic Launchpad also lists apps parked in sub folders
                     // such as /Applications/Utilities.
-                    if isDirectory(entry), let inner = apps(in: entry, depth: 1) {
+                    if isDirectory(entry), let inner = apps(in: entry, depth: subfolderDepth) {
                         for item in inner where seenPaths.insert(item.url.path).inserted {
                             found.append(item)
                         }
@@ -235,12 +235,20 @@ enum AppCatalog {
             if let item = makeItem(from: entry) { result.append(item) }
         }
         if result.isEmpty {
-            for entry in entries where isDirectory(entry) {
+            // Into the sub folders — but never into an application: the
+            // helpers inside a bundle are no applications of their own.
+            for entry in entries where isDirectory(entry) && entry.pathExtension != "app" {
                 if let inner = apps(in: entry, depth: depth - 1) { result.append(contentsOf: inner) }
             }
         }
         return result
     }
+
+    /// How deep the sub folders are searched.
+    ///
+    /// One level is not enough: /Applications/Vendor/Tool/App.app sits two
+    /// levels down and the system launcher shows it as well.
+    private static let subfolderDepth = 3
 
     private static func isDirectory(_ url: URL) -> Bool {
         (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
@@ -342,25 +350,94 @@ enum AppCatalog {
         return 4
     }
 
-    /// Builds an item from an .app bundle, reading its display name and
-    /// dropping bundles that are not meant to be shown to the user
-    /// (background-only helpers and UI agents).
+    /// Builds an item from an .app bundle, reading its name and its
+    /// identifier.
+    ///
+    /// A menu bar application (LSUIElement) is an application like any
+    /// other — the system launcher shows V2rayU, ClashX, OneDrive and the
+    /// other menu bar apps, so this launcher shows them as well. What is
+    /// dropped are the folders that carry the name .app but are no
+    /// application at all: some tools ship one without an Info.plist.
     private static func makeItem(from url: URL) -> AppItem? {
-        let bundle = Bundle(url: url)
-        let info = bundle?.infoDictionary ?? [:]
+        // Only a bundle with an Info.plist inside Contents is an
+        // application. The system launcher does not show the others
+        // either.
+        let infoURL = url.appendingPathComponent("Contents/Info.plist")
+        guard let data = try? Data(contentsOf: infoURL),
+              let info = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any] else {
+            return nil
+        }
 
-        let isAgent = (info["LSUIElement"] as? Bool) ?? false
-        let isBackgroundOnly = (info["LSBackgroundOnly"] as? Bool) ?? false
-        if isAgent || isBackgroundOnly { return nil }
-
-        let rawName = (info["CFBundleDisplayName"] as? String)
-            ?? (info["CFBundleName"] as? String)
-            ?? url.deletingPathExtension().lastPathComponent
-
-        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The name of the folder is the name the system shows — the Finder
+        // writes it in the same way. An application that carries a name of
+        // its own in the language of the user wins over it.
+        let folderName = url.deletingPathExtension().lastPathComponent
+        let strings = localizedStrings(in: url)
+        let name = firstNotEmpty([
+            strings["CFBundleDisplayName"] as? String,
+            strings["CFBundleName"] as? String,
+            folderName,
+            info["CFBundleDisplayName"] as? String,
+            info["CFBundleName"] as? String
+        ])
         guard !name.isEmpty else { return nil }
 
-        let bundleID = (info["CFBundleIdentifier"] as? String) ?? url.path
+        // The identifier can be empty as well — the path of the bundle is
+        // then the only thing that tells it apart from the others.
+        let bundleID = firstNotEmpty([info["CFBundleIdentifier"] as? String, url.path])
         return AppItem(url: url, name: name, bundleID: bundleID)
+    }
+
+    /// The strings of the bundle in the language of the user.
+    ///
+    /// The name of an application is often translated — the system launcher
+    /// shows the translated one.
+    private static func localizedStrings(in url: URL) -> [String: Any] {
+        let resources = url.appendingPathComponent("Contents/Resources")
+        for language in preferredLanguages {
+            let file = resources.appendingPathComponent("\(language).lproj/InfoPlist.strings")
+            guard let data = try? Data(contentsOf: file),
+                  let strings = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any] else {
+                continue
+            }
+            return strings
+        }
+        return [:]
+    }
+
+    /// The languages of the user, most preferred first.
+    ///
+    /// "zh-Hans-CN" also opens "zh-Hans", "zh_Hans" and "zh_CN" — an
+    /// application that only carries one of them is used as well.
+    private static var preferredLanguages: [String] {
+        let defaults = UserDefaults.standard
+        let languages = defaults.stringArray(forKey: "AppleLanguages") ?? Locale.preferredLanguages
+        var result: [String] = []
+        for language in languages {
+            let parts = language.split(separator: "-")
+            let base = String(parts[0])
+            result.append(language)
+            if parts.count >= 2 {
+                result.append("\(base)-\(parts[1])")
+                result.append("\(base)_\(parts[1])")
+                if parts.count >= 3 {
+                    let region = parts[2].replacingOccurrences(of: "-", with: "_")
+                    result.append("\(base)_\(region)")
+                    result.append("\(base)-\(parts[1])_\(region)")
+                }
+            }
+            result.append(base)
+        }
+        return result
+    }
+
+    /// The first of the strings that carries something.
+    private static func firstNotEmpty(_ candidates: [String?]) -> String {
+        for candidate in candidates {
+            guard let candidate else { continue }
+            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return ""
     }
 }

@@ -83,8 +83,27 @@ from the wallpaper store on disk, and the global hot key is a system hot key.
    folders, apps installed outside `/Applications`. The results are merged in
    once the index answers.
 
-Apps that are background only or UI agents (`LSBackgroundOnly`, `LSUIElement`)
-are skipped, the same way the system launcher skips them.
+Sub folders are searched as well — `/Applications/Utilities/App.app` and
+`/Applications/Vendor/Tool/App.app` are both found.
+
+### Which applications are shown
+
+Three rules decide what ends up in the launcher:
+
+* **A menu bar application is an application.** A bundle with `LSUIElement`
+  (V2rayU, ClashX, OneDrive, Google Drive …) has no icon in the Dock, but the
+  system launcher shows it — so this one does as well.
+* **A folder with the name `.app` is not an application.** Some tools ship
+  one without an `Info.plist`; those are left out, the same way the system
+  launcher leaves them out.
+* **An empty name is no reason to drop an application.** Some bundles carry an
+  empty `CFBundleDisplayName` (UClient does) — the name of the bundle is used
+  then.
+
+The name of an application is the one the Finder shows: the name of the
+folder, or the name the bundle carries in the language of the user. Apple's
+own applications are the one exception — macOS keeps their translated names
+in a private table of the system, so they stay English here.
 
 ## Arranging the launcher
 
@@ -151,6 +170,13 @@ Screenshots can be produced without screen recording permission:
 ```bash
 ./build/ClassicLaunchpad.app/Contents/MacOS/ClassicLaunchpad \
     --screenshot shot.png [--query "chrome"] [--page 2]
+```
+
+The list of applications can be printed — name, bundle identifier and path.
+It is the way to compare the launcher with the system one:
+
+```bash
+./build/ClassicLaunchpad.app/Contents/MacOS/ClassicLaunchpad --print-catalog
 ```
 
 The arrangement of the user can be written and read from the command line —
