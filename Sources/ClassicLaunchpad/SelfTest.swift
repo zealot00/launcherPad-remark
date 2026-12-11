@@ -156,7 +156,7 @@ enum SelfTest {
             check("the application name setting reaches the grid",
                   grid.showAppNames == false, "showAppNames=\(grid.showAppNames)")
             check("the settings are persisted in the user defaults",
-                  UserDefaults.standard.data(forKey: "launcher.settings") != nil,
+                  SettingsStore.shared.isPersisted,
                   "stored under launcher.settings")
 
             // Stand on the last page and make the page bigger: the grid has
@@ -418,6 +418,9 @@ enum SelfTest {
             check("the folder takes the place of the application it holds",
                   folderIndex == firstAppIndex,
                   "the folder is at \(folderIndex), the application was at \(firstAppIndex)")
+            check("the arrangement is persisted in the user defaults",
+                  LayoutStore.shared.isPersisted,
+                  "stored under launcher.layout")
             let loose = controller.grid.entries.compactMap { $0.app?.name }
             check("the applications of the folder are not on the root page any more",
                   !loose.contains(names[0]) && !loose.contains(names[1]),

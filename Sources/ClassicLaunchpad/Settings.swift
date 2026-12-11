@@ -111,6 +111,9 @@ final class SettingsStore {
         defaults.set(data, forKey: key)
     }
 
+    /// Whether the settings are written into the defaults.
+    var isPersisted: Bool { defaults.data(forKey: key) != nil }
+
     func update(_ mutate: (inout LauncherSettings) -> Void) {
         var copy = settings
         mutate(&copy)

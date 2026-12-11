@@ -154,6 +154,9 @@ final class LayoutStore {
         defaults.set(data, forKey: key)
     }
 
+    /// Whether the arrangement is written into the defaults.
+    var isPersisted: Bool { defaults.data(forKey: key) != nil }
+
     func update(_ mutate: (inout LauncherLayout) -> Void) {
         var copy = layout
         mutate(&copy)
