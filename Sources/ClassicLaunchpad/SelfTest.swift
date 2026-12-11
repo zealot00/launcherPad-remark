@@ -15,6 +15,7 @@ enum SelfTest {
 
     private static var failures = 0
     private static var checks = 0
+    private static var skips = 0
     private static var controller: LauncherController?
     /// The settings and the arrangement of the user — the test puts them
     /// back when it is done.
@@ -43,6 +44,30 @@ enum SelfTest {
             failures += 1
             emit("  FAIL  \(title) — \(detail)")
         }
+    }
+
+    /// Records a step that could not be run.
+    ///
+    /// A step that is skipped is not a failure: something in the
+    /// environment made it impossible, and the report has to say so
+    /// instead of blaming the application.
+    private static func skip(_ reason: String) {
+        skips += 1
+        emit("   SKIP  \(reason)")
+    }
+
+    /// Whether mouse events would reach the grid.
+    ///
+    /// The window server only delivers them when the application is the
+    /// active one — otherwise the click and the drag are dropped and the
+    /// application looks broken although it is not.
+    private static func mouseEventsPossible() -> Bool {
+        guard let controller else { return false }
+        guard NSApp.isActive && controller.window.isKeyWindow else {
+            skip("the application is not the active one — the window server drops mouse events")
+            return false
+        }
+        return true
     }
 
     private static func after(_ delay: Double, _ block: @escaping () -> Void) {
@@ -325,6 +350,10 @@ enum SelfTest {
             // A mouse event only reaches the grid when the application is
             // the active one — otherwise the window server drops it.
             stepWaitForActive(attempt: 0) {
+                guard mouseEventsPossible() else {
+                    after(0.2) { stepReturnLaunch() }
+                    return
+                }
                 postClick(onItemAt: 2)
                 after(1.6) {
                     check("clicking an icon launches it and hides the launcher",
@@ -454,6 +483,10 @@ enum SelfTest {
             // A mouse event only reaches the grid when the application is
             // the active one — otherwise the window server drops it.
             stepWaitForActive(attempt: 0) {
+                guard mouseEventsPossible() else {
+                    after(0.2) { stepDragOntoFolder(controller, original: original, folderID: folderID) }
+                    return
+                }
                 postDrag(fromItemAt: source, toItemAt: target)
                 after(0.6) {
                     let moved = grid.entries.map { $0.name }
@@ -484,6 +517,11 @@ enum SelfTest {
         let name = app.name
         let appID = app.stableID
         stepWaitForActive(attempt: 0) {
+            guard mouseEventsPossible() else {
+                stepMenus(controller)
+                after(0.3) { stepRememberPage(controller, original: original, folderID: folderID) }
+                return
+            }
             postDrag(fromItemAt: appIndex, toItemAt: folderIndex)
             after(0.6) {
                 let folder = LayoutStore.shared.layout.folder(id: folderID)
@@ -603,7 +641,8 @@ enum SelfTest {
                   preferences.controlCount == 6,
                   "\(preferences.controlCount) controls")
             after(0.2) {
-                emit("== \(checks - failures)/\(checks) checks passed ==")
+                let skipped = skips > 0 ? ", \(skips) skipped" : ""
+                emit("== \(checks - failures)/\(checks) checks passed\(skipped) ==")
                 // The defaults of the test are thrown away — the settings
                 // and the arrangement of the user were never touched.
                 SettingsStore.removeToolDefaults()
